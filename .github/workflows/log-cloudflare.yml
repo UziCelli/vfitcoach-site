@@ -53,7 +53,7 @@ jobs:
             printf '%s\n' "$resp" >> log.json
             if [ "$(printf '%s' "$resp" | jq -r '.success // false' 2>/dev/null)" != "true" ]; then
               echo "::error::A API da Cloudflare respondeu com erro:"
-              printf '%s' "$resp" | jq -c '.errors // .' 2>/dev/null || printf '%s\n' "$resp"
+              printf '%s' "$resp" | jq -c '.errors // .' 2>/dev/null || printf '%s\n' "$resp" | head -c 500
               break
             fi
             printf '%s' "$resp" | jq -r '.result.lines[]? | if type=="array" then (.[1:] | map(tostring) | join(" ")) else tostring end' >> log.txt
@@ -62,15 +62,13 @@ jobs:
             [ -n "$cursor" ] && [ "$truncated" = "true" ] || break
           done
           echo "===== ÚLTIMAS LINHAS DO LOG DO CLOUDFLARE ====="
-          if [ -s log.txt ]; then tail -n 200 log.txt; else echo "(sem linhas no formato esperado; resposta bruta abaixo)"; tail -c 6000 log.json; fi
+          if [ -s log.txt ]; then tail -n 200 log.txt; else echo "(sem linhas no formato esperado; últimos 1500 bytes da resposta abaixo)"; tail -c 1500 log.json; fi
 
       - name: Guardar o log completo
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: log-cloudflare
-          path: |
-            log.json
-            log.txt
+          path: log.txt
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 1
