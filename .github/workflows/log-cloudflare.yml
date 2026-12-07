@@ -14,18 +14,18 @@ on:
         description: "Link do build no painel da Cloudflare (o 'details_url' da checagem)"
         required: true
 
-concurrency:
-  group: repository-workflows
-  cancel-in-progress: false
-  queue: max
-
 permissions:
   contents: read
 
 jobs:
   log:
     if: github.event_name == 'workflow_dispatch' || (startsWith(github.event.check_run.name, 'Workers Builds') && github.event.check_run.conclusion == 'failure')
+    # No nível do job: os check_run pulados (quase todos) não entram na fila.
+    concurrency:
+      group: log-cloudflare
+      cancel-in-progress: false
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Buscar o log do build
         env:
