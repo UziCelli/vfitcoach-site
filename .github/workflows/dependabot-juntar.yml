@@ -18,7 +18,7 @@ name: Dependabot junta atualização pequena
 # a atualização vai ao ar junto com o próximo merge normal.
 on:
   workflow_run:
-    workflows: ['Segurança local', 'Segredos no código']
+    workflows: ['CI']
     types: [completed]
   status:
 
@@ -39,10 +39,9 @@ jobs:
       || (github.event_name == 'status'
         && github.event.state == 'success'
         && contains(join(github.event.branches.*.name, ','), 'dependabot/'))
-    # Fila única do repositório, igual aos demais workflows; no nível do job para que
-    # os eventos pulados acima não ocupem vaga na fila.
+    # Uma junção por vez; no nível do job para que os eventos pulados acima não ocupem vaga na fila.
     concurrency:
-      group: repository-workflows
+      group: dependabot-juntar
       cancel-in-progress: false
       queue: max
     runs-on: ubuntu-latest

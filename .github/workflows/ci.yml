@@ -1,30 +1,70 @@
-name: Segurança local
+name: CI
+
+# Um job só: segredos (Gitleaks) + testes + checagem de segurança local das duas marcas,
+# reaproveitando o mesmo checkout e o cache do npm.
+# - Rascunho não roda: roda ao sair do rascunho e a cada envio depois.
+# - Sem gatilho de push no master: todo merge passa por PR (ruleset), então o PR já testou.
+# - Envio novo no mesmo PR cancela a rodada antiga.
+# - Mudança só de documentação: roda o Gitleaks e pula npm/testes.
 on:
   pull_request:
-    # Rascunho não roda (economia de minutos): roda ao sair do rascunho e a cada envio depois.
     types: [opened, synchronize, reopened, ready_for_review]
-  push:
-    branches: [master]
+  workflow_dispatch:
+
 concurrency:
-  group: repository-workflows
-  cancel-in-progress: false
-  queue: max
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
+
 jobs:
   verificar:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0 # o Gitleaks lê os commits do PR
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+
+      - name: Segredos no código (Gitleaks)
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITLEAKS_ENABLE_COMMENTS: 'false'
+          GITLEAKS_ENABLE_SUMMARY: 'false'
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: 'false'
+
+      - name: Só documentação?
+        id: mudou
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          codigo=true
+          if [ -n "$BASE" ]; then
+            arquivos=$(git diff --name-only "$BASE...$HEAD")
+            echo "$arquivos"
+            # Documentação fora dos sites publicados não muda o build.
+            if [ -n "$arquivos" ] && ! grep -qvE '^(docs/|graphify-out/)|^[^/]+\.md$|^\.github/[^/]+\.md$' <<<"$arquivos"; then
+              codigo=false
+              echo "Só documentação: pulo npm, testes e checagem de segurança."
+            fi
+          fi
+          echo "codigo=$codigo" >> "$GITHUB_OUTPUT"
+
+      - if: steps.mudou.outputs.codigo == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
           cache: npm
-      - run: npm ci --ignore-scripts
-      - run: npm test
-      - run: npm run security -- --local
-      - run: npm run security:gislane -- --local
+      - if: steps.mudou.outputs.codigo == 'true'
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - if: steps.mudou.outputs.codigo == 'true'
+        run: npm test
+      - if: steps.mudou.outputs.codigo == 'true'
+        run: npm run security -- --local
+      - if: steps.mudou.outputs.codigo == 'true'
+        run: npm run security:gislane -- --local

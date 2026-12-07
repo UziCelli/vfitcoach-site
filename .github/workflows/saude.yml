@@ -5,13 +5,13 @@ name: Saúde do site
 # Fora do ar = uma Issue com @UziCelli (e-mail e push do GitHub), sem repetir; quando volta, a Issue fecha sozinha.
 on:
   schedule:
-    - cron: '47 * * * *'
+    - cron: '47 * * * *' # disponibilidade (job saude)
+    - cron: '7 9 * * *'  # segurança ao vivo, 1x por dia (job seguranca)
   workflow_dispatch:
 
 concurrency:
-  group: repository-workflows
-  cancel-in-progress: false
-  queue: max
+  group: saude-${{ github.event.schedule || 'manual' }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -19,7 +19,9 @@ permissions:
 
 jobs:
   saude:
+    if: github.event.schedule != '7 9 * * *'
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     env:
       # endereço|código esperado|texto que precisa aparecer na resposta (cabeçalho ou página)
       ENDERECOS: |
@@ -60,9 +62,12 @@ jobs:
           done <<< "$ENDERECOS"
           exit $fora
 
-  # Uma vez por dia (execução das 9h UTC) ou manual: a mesma checagem do deploy, agora contra os sites no ar.
+  # Uma vez por dia (cron próprio das 9h07 UTC) ou manual: a mesma checagem do deploy, agora contra os sites no ar.
+  # Antes rodava de hora em hora só para sair na hora; agora a máquina só sobe quando vai trabalhar.
   seguranca:
+    if: github.event.schedule != '47 * * * *'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -73,9 +78,7 @@ jobs:
       - name: Checagem de segurança
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENTO: ${{ github.event_name }}
         run: |
-          [ "$EVENTO" = workflow_dispatch ] || [ "$(date -u +%H)" = 09 ] || { echo "Só roda às 9h UTC."; exit 0; }
           for site in vfit gislane; do
             if node scripts/security-check.mjs --site=$site > saida.txt 2>&1; then
               echo "✅ $site: segurança ok"
